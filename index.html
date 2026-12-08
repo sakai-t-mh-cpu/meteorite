@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>隕石よけ</title>
+<meta name="claude:search" content="隕石よけ：iPadやPCのブラウザで遊べる2D宇宙シューティングゲーム。ドラッグやキーボードで自機を動かし、自動で撃つ弾で隕石や敵を倒し、アイテムで強化してステージボスに挑む。巨大隕石やブラックホールのイベントもある。レトロなアーケードシューティング風。">
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    position: fixed; inset: 0; overflow: hidden;
+    background: #050816; color: #fff;
+    font-family: -apple-system, "Hiragino Sans", sans-serif;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .overlay {
+    position: fixed; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(5,8,22,.78); z-index: 10; padding: 24px; box-sizing: border-box;
+  }
+  .overlay.show { display: flex; }
+  #consent { z-index: 100; background: rgba(5,8,22,.94); }
+  h1 { font-size: clamp(36px, 8vmin, 72px); margin: 0 0 12px; letter-spacing: .05em; }
+  p { font-size: clamp(16px, 2.6vmin, 22px); line-height: 1.7; margin: 6px 0; max-width: 640px; }
+  .score { font-size: clamp(22px, 4vmin, 34px); margin: 8px 0; }
+  button {
+    font-size: clamp(20px, 3.4vmin, 28px); font-weight: bold; color: #fff;
+    background: linear-gradient(135deg, #4f8cff, #8a5cff); border: none;
+    border-radius: 999px; padding: 16px 44px; margin-top: 20px;
+    touch-action: manipulation; cursor: pointer;
+  }
+  button:active { transform: scale(.96); }
+  .box { background: rgba(255,255,255,.08); border-radius: 18px; padding: 22px 28px; max-width: 620px; }
+  .box label { display: block; text-align: left; margin: 8px 0; font-size: clamp(15px, 2.4vmin, 20px); }
+  #pauseBtn {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); right: 12px; z-index: 5;
+    margin: 0; padding: 8px 18px; font-size: 20px; display: none;
+    background: rgba(255,255,255,.15);
+  }
+  #resetBtn {
+    position: fixed; left: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); z-index: 200;
+    margin: 0; padding: 4px 12px; font-size: 12px; font-weight: normal;
+    background: rgba(255,255,255,.12); opacity: .6;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<button id="pauseBtn">⏸</button>
+<button id="resetBtn">許可リセット</button>
+
+<!-- 許可確認モーダル -->
+<div id="consent" class="overlay">
+  <h1>🚀 隕石よけ</h1>
+  <div class="box">
+    <p><b>プレイ前の確認</b></p>
+    <p>以下の内容に同意するとゲームを始められます。</p>
+    <label><input type="checkbox" id="ck1"> ハイスコアをこの端末内（localStorage）に保存する</label>
+    <label><input type="checkbox" id="ck2"> 効果音を再生する（音量にご注意ください）</label>
+    <label><input type="checkbox" id="ck3"> 画面を激しくタッチするため、周囲の安全に注意してプレイする</label>
+  </div>
+  <button id="allowBtn" disabled style="opacity:.4">許可してゲームを始める</button>
+</div>
+
+<!-- タイトル -->
+<div id="title" class="overlay">
+  <h1>🚀 隕石よけ</h1>
+  <p>指でドラッグして自機を動かそう。弾は自動発射！隕石☄️を撃ち落とし、アイテムで強化しよう。</p>
+  <p style="font-size:clamp(14px,2.2vmin,18px);opacity:.85">⭐得点　⚡ショット強化　🚀ホーミングミサイル　🛡️バリア　💣ボム　❤️ライフ回復<br>⚡ショットはLv8まで　🔷レーザー砲　🌊ウェーブ砲　被弾すると弱体化！ステージごとに敵とボスの攻撃・出現方向が変化！</p>
+  <p style="font-size:clamp(13px,2vmin,17px);opacity:.75">キーボード：矢印キー / WASDで移動（Shiftで微調整）・Space / Enterでスタート・P / Escで一時停止</p>
+  <div class="score">ハイスコア：<span id="hiT">0</span></div>
+  <button id="startBtn">スタート</button>
+</div>
+
+<!-- 一時停止 -->
+<div id="pause" class="overlay">
+  <h1>一時停止</h1>
+  <button id="resumeBtn">再開</button>
+  <button id="quitBtn" style="background:rgba(255,255,255,.18)">タイトルへ</button>
+</div>
+
+<!-- ゲームオーバー -->
+<div id="over" class="overlay">
+  <h1>GAME OVER</h1>
+  <div class="score">スコア：<span id="scO">0</span></div>
+  <div class="score">ハイスコア：<span id="hiO">0</span> <span id="newRec" style="color:#ffd84a"></span></div>
+  <button id="retryBtn">リトライ</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const cv = $('c'), ctx = cv.getContext('2d');
+
+  /* ---------- ストレージ（失敗してもメモリで動作） ---------- */
+  const mem = {};
+  const store = {
+    get(k) { try { const v = localStorage.getItem(k); return v === null ? (mem[k] ?? null) : v; } catch (e) { return mem[k] ?? null; } },
+    set(k, v) { mem[k] = String(v); try { localStorage.setItem(k, v); } catch (e) {} },
+    del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  const KEY_CONSENT = 'meteor_consent_v1', KEY_HI = 'meteor_hi_v1';
+  let canSave = false, soundOn = false;
+  let hi = 0;
+
+  /* ---------- iPad対策：ズーム・スクロール・選択を完全に抑止 ---------- */
+  const stop = e => e.preventDefault();
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, stop, { passive: false }));
+  ['touchmove', 'touchstart'].forEach(t => document.addEventListener(t, e => {
+    if (e.target.closest('button, input, label')) return;
+    e.preventDefault();
+  }, { passive: false }));
+  document.addEventListener('contextmenu', stop);
+  document.addEventListener('selectstart', stop);
+  document.addEventListener('dblclick', stop);
+  let lastEnd = 0;
+  document.addEventListener('touchend', e => {           // ダブルタップズーム防止
+    const n = Date.now(); if (n - lastEnd < 300) e.preventDefault(); lastEnd = n;
+  }, { passive: false });
+
+  /* ---------- 音（Web Audio API） ---------- */
+  let ac = null;
+  function initAudio() {
+    if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); }
+    if (ac && ac.state !== 'running') ac.resume();
+  }
+  function beep(freq, dur, type = 'square', vol = .12, slide = 0) {
+    if (!soundOn || !ac) return;
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur);
+  }
+  const sfx = {
+    star: () => { beep(880, .08, 'triangle'); setTimeout(() => beep(1320, .1, 'triangle'), 70); },
+    hit: () => beep(220, .35, 'sawtooth', .18, -160),
+    boom: () => beep(160, .18, 'sawtooth', .07, -110),
+    power: () => { beep(660, .08, 'triangle', .1); setTimeout(() => beep(990, .08, 'triangle', .1), 60); setTimeout(() => beep(1480, .14, 'triangle', .1), 120); },
+    barrier: () => beep(500, .25, 'sine', .15, -300),
+    over: () => { beep(330, .25, 'square'); setTimeout(() => beep(247, .25, 'square'), 220); setTimeout(() => beep(165, .5, 'square'), 440); },
+    start: () => { beep(523, .1, 'triangle'); setTimeout(() => beep(784, .15, 'triangle'), 100); }
+  };
+
+  /* ---------- リサイズ（縦横対応） ---------- */
+  let W = 0, H = 0, U = 1, dpr = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    U = Math.min(W, H) / 600;                         // 基準単位
+    if (!stars.length) initStars();
+    ship.x = Math.min(Math.max(ship.x, 0), W);
+    ship.y = Math.min(Math.max(ship.y, H * .4), H - 60 * U);
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+  /* ---------- 状態 ---------- */
+  let state = 'init';              // init | title | play | pause | over
+  const ship = { x: 0, y: 0, tx: 0, ty: 0, r: 20 };
+  let rocks = [], items = [], parts = [], stars = [];
+  let bullets = [], missiles = [], rings = [], popups = [];
+  let pw = { shot: 1, missile: 0, barrier: 0, wpn: 'normal', laser: 0, wave: 0 }, fireT = 0, missT = 0;
+  let laserOn = false, laserT = 0, beams = [];
+  let giant = null, giantDone = false, giantWait = 3.5;
+  let bh = null, bhDone = false, bhWait = 3.5, world = 1, shipGone = false, ctl = 16, easy = false;
+  let ebul = [], stage = 1, boss = null, nextBoss = 1200, enemyT = 9, banner = { t: 0 }, bombFlash = 0;
+  let score = 0, lives = 3, elapsed = 0, spawnT = 0, itemT = 0, invul = 0, shake = 0;
+
+  function initStars() {
+    stars = Array.from({ length: 90 }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      z: .3 + Math.random() * 1.2, tw: Math.random() * 6
+    }));
+  }
+
+  /* ---------- 入力：ドラッグで移動 ---------- */
+  let dragging = false;
+  function setTarget(e) {
+    ship.tx = Math.min(Math.max(e.clientX, 20 * U), W - 20 * U);
+    ship.ty = Math.min(Math.max(e.clientY - 70 * U, H * .35), H - 50 * U);   // 指の少し上に表示
+  }
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault(); dragging = true;
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    if (state === 'play') setTarget(e);
+  });
+  cv.addEventListener('pointermove', e => { e.preventDefault(); if (dragging && state === 'play') setTarget(e); });
+  ['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, () => { dragging = false; }));
+
+  /* ---------- ゲーム制御 ---------- */
+  function show(id) { ['title', 'pause', 'over', 'consent'].forEach(n => $(n).classList.toggle('show', n === id)); }
+  function toTitle() {
+    state = 'title'; $('pauseBtn').style.display = 'none';
+    $('hiT').textContent = hi; show('title');
+  }
+  function startGame() {
+    rocks = []; items = []; parts = []; bullets = []; missiles = []; rings = []; popups = [];
+    pw = { shot: 1, missile: 0, barrier: 0, wpn: 'normal', laser: 0, wave: 0 }; fireT = 0; missT = .5;
+    giant = null; giantDone = false; giantWait = 3.5; easy = false; bh = null; bhDone = false; bhWait = 3.5; world = 1; shipGone = false; ctl = 16; beams = []; laserOn = false; ebul = []; stage = 1; boss = null; nextBoss = 1200; enemyT = 9; banner = { t: 0 }; bombFlash = 0;
+    score = 0; lives = 3; elapsed = 0; spawnT = 0; itemT = 1.5; invul = 0; shake = 0;
+    ship.x = ship.tx = W / 2; ship.y = ship.ty = H * .75;
+    state = 'play'; show(null); $('pauseBtn').style.display = 'block';
+    sfx.start();
+  }
+  function gameOver() {
+    state = 'over'; sfx.over(); $('pauseBtn').style.display = 'none';
+    let rec = '';
+    if (score > hi) { hi = score; rec = '🎉 NEW!'; if (canSave) store.set(KEY_HI, hi); }
+    $('scO').textContent = score; $('hiO').textContent = hi; $('newRec').textContent = rec;
+    show('over');
+  }
+  function burst(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283, s = (60 + Math.random() * 200) * U;
+      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .6 + Math.random() * .4, color });
+    }
+  }
+
+  /* ---------- 射撃・アイテム ---------- */
+  const ITEM = {
+    shot:    { e: '⚡', c: '#ff5a5a', n: 'ショット強化' },
+    missile: { e: '🚀', c: '#ff9a2e', n: 'ミサイル' },
+    barrier: { e: '🛡️', c: '#5fe0ff', n: 'バリア' },
+    heal:    { e: '❤️', c: '#ff6fa5', n: 'ライフ回復' },
+    bomb:    { e: '💣', c: '#c77dff', n: 'ボム！' },
+    laser:   { e: '🔷', c: '#4dc3ff', n: 'レーザー砲' },
+    wave:    { e: '🌊', c: '#4dffb8', n: 'ウェーブ砲' }
+  };
+  function randType(drop) {
+    if (!drop && Math.random() < .4) return 'star';
+    const q = Math.random();
+    return q < .26 ? 'shot' : q < .4 ? 'missile' : q < .57 ? 'barrier' : q < .67 ? 'bomb' : q < .8 ? 'laser' : q < .9 ? 'wave' : 'heal';
+  }
+  function spawnItem(x, y, type) {
+    if (boss || bh) return;                            // ボス戦・ブラックホール中はアイテムを出さない
+    items.push({ x, y, r: 17 * U, vy: (150 + Math.min(elapsed * 3, 150)) * U, t: 0, type });
+  }
+  function popup(x, y, text, color) { popups.push({ x, y, text, color, t: 0 }); }
+  function collect(it) {
+    const t = it.type, d = ITEM[t];
+    burst(it.x, it.y, d ? d.c : '#ffd84a', 14);
+    if (t === 'star') { score += 100; sfx.star(); popup(it.x, it.y, '+100', '#ffd84a'); return; }
+    if (t === 'bomb') {
+      bombFlash = .4; sfx.boom(); popup(it.x, it.y, 'ボム！全滅！', d.c); ebul = [];
+      for (const o of rocks.slice()) hitRock(o, o.kind === 'boss' ? 25 : 999);
+      return;
+    }
+    if (t === 'laser' || t === 'wave') {
+      if (pw.wpn === t) {
+        if (pw[t] >= (t === 'laser' ? 5 : 4)) { score += 200; popup(it.x, it.y, '+200 MAX', d.c); sfx.power(); return; }
+        pw[t]++;
+      } else { pw.wpn = t; pw[t] = Math.max(1, pw[t]); }
+      rings.push({ x: ship.x, y: ship.y, r: 10 * U, life: .35 });
+      popup(it.x, it.y, d.n + ' Lv' + pw[t], d.c); sfx.power(); return;
+    }
+    let max = false;
+    if (t === 'shot') { if (pw.shot >= 8) max = true; else { pw.shot++; rings.push({ x: ship.x, y: ship.y, r: 10 * U, life: .35 }); } }
+    if (t === 'missile') { if (pw.missile >= 5) max = true; else pw.missile++; }
+    if (t === 'barrier') { if (pw.barrier >= 3) max = true; else pw.barrier++; }
+    if (t === 'heal') { if (lives >= 5) max = true; else lives++; }
+    if (max) { score += 200; popup(it.x, it.y, '+200 MAX', d.c); }
+    else popup(it.x, it.y, t === 'shot' ? SHOT_NAMES[pw.shot] : d.n + (t === 'missile' ? ' Lv' + pw.missile : ''), d.c);
+    sfx.power();
+  }
+  function hitRock(o, dmg) {
+    if (o.dead) return;
+    if (o.kind === 'giant') {                          // 巨大隕石：壊れないがボロボロになる
+      o.dmgTaken += dmg; o.flash = .08;
+      if (Math.random() < .3) burst(o.x + (Math.random() - .5) * o.r * 1.4, o.y + o.r * .7 * Math.random(), '#b59a7a', 6);
+      return;
+    }
+    o.hp -= dmg; o.flash = .08;
+    if (o.hp <= 0) {
+      o.dead = true; sfx.boom();
+      burst(o.x, o.y, '#ffb36b', 16);
+      if (o.kind === 'boss') { bossDefeated(o); return; }
+      score += o.kind ? 150 : 50;
+      if (Math.random() < (o.kind ? .45 : .22) + (easy ? .25 : 0)) spawnItem(o.x, o.y, randType(true));
+    }
+  }
+  function explode(x, y) {
+    rings.push({ x, y, r: 10 * U, life: .35 }); sfx.boom();
+    for (const o of rocks) if (!o.dead && Math.hypot(o.x - x, o.y - y) < 90 * U + o.r) hitRock(o, 4);
+  }
+  function shootUpdate(dt) {
+    laserUpdate(dt);
+    fireT -= dt;
+    if (fireT <= 0 && !shipGone) {
+      fireT = Math.max(.1, .22 - .015 * pw.shot);
+      const pat = [[[0, 0]], [[-9, 0], [9, 0]], [[0, 0], [-12, -.16], [12, .16]],
+        [[0, 0], [-10, -.14], [10, .14], [-20, -.3], [20, .3]]][Math.min(pw.shot, 4) - 1];
+      const sp = 800 * U;
+      if (pw.wpn === 'wave') waveShots(sp);
+      if (pw.wpn === 'normal') for (const [ox, a] of pat) {
+        const c = pw.shot >= 6 && Math.abs(a) < .01;            // 砲弾（Lv6〜）
+        bullets.push({ x: ship.x + ox * U, y: ship.y - ship.r * U, vx: Math.sin(a) * sp, vy: -Math.cos(a) * sp,
+          cannon: c, dmg: c ? 3 : 1, pierce: c ? 2 : 0, boom: c && pw.shot >= 8 });
+      }
+      const wn = pw.shot >= 7 ? 4 : pw.shot >= 5 ? 2 : 0;       // 僚機（Lv5〜）
+      for (let i = 0; i < wn; i++) bullets.push({ x: ship.x + WING_X[i] * U, y: ship.y, vx: 0, vy: -sp });
+      beep(900, .05, 'square', .02, -500);
+    }
+    if (pw.missile > 0) {
+      missT -= dt;
+      if (missT <= 0 && !shipGone) {
+        missT = 1.2;
+        for (let i = 0; i < pw.missile; i++) {
+          const a = (i - (pw.missile - 1) / 2) * .5 - Math.PI / 2;
+          missiles.push({ x: ship.x, y: ship.y, vx: Math.cos(a) * 400 * U, vy: Math.sin(a) * 400 * U, t: 0 });
+        }
+        beep(300, .2, 'sawtooth', .05, 300);
+      }
+    }
+    for (const b of bullets) {
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.wave) { b.age += dt; b.x = b.x0 + Math.sin(b.age * 9 + b.ph) * (28 + b.age * 30) * U; }
+      for (const o of rocks) if (!o.dead && !(b.hit && b.hit.has(o)) && Math.hypot(b.x - o.x, b.y - o.y) < o.r + (b.cannon ? 9 : 4) * U) {
+        hitRock(o, b.dmg || 1);
+        if (b.boom) explodeSmall(b.x, b.y);
+        if (b.pierce > 0) { b.pierce--; (b.hit = b.hit || new Set()).add(o); } else { b.dead = true; break; }
+      }
+    }
+    for (const m of missiles) {
+      m.t += dt;
+      let tg = null, bd = 1e9;
+      for (const o of rocks) if (!o.dead && o.y > 0) { const d = Math.hypot(o.x - m.x, o.y - m.y); if (d < bd) { bd = d; tg = o; } }
+      let ang = Math.atan2(m.vy, m.vx);
+      if (tg) {
+        let da = Math.atan2(tg.y - m.y, tg.x - m.x) - ang;
+        while (da > Math.PI) da -= 6.283; while (da < -Math.PI) da += 6.283;
+        ang += Math.max(-1, Math.min(1, da * 4)) * dt * 5;
+      }
+      const sp = Math.min(380 + m.t * 600, 800) * U;
+      m.vx = Math.cos(ang) * sp; m.vy = Math.sin(ang) * sp;
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      parts.push({ x: m.x, y: m.y, vx: 0, vy: 0, life: .25, color: '#ffb347' });
+      for (const o of rocks) if (!o.dead && Math.hypot(o.x - m.x, o.y - m.y) < o.r + 8 * U) { m.dead = true; explode(m.x, m.y); break; }
+      if (m.t > 4) m.dead = true;
+    }
+    for (const o of rocks) if (o.flash > 0) o.flash -= dt;
+    bullets = bullets.filter(b => !b.dead && b.y > -30 && b.x > -30 && b.x < W + 30);
+    missiles = missiles.filter(m => !m.dead && m.y > -60 && m.y < H + 60 && m.x > -60 && m.x < W + 60);
+    for (const r of rings) { r.life -= dt; r.r += 330 * U * dt; }
+    rings = rings.filter(r => r.life > 0);
+    for (const p of popups) { p.t += dt; p.y -= 40 * U * dt; }
+    popups = popups.filter(p => p.t < 1.2);
+  }
+
+  /* ---------- 敵・ボス・ステージ ---------- */
+  const SHOT_NAMES = ['', 'ショット', 'ツインショット', 'トリプルショット', 'ファイブショット',
+    '僚機×2 合流！', '砲弾ショット！', '僚機×4 大艦隊！', '爆裂砲弾 MAX！'];
+  const WING_X = [-45, 45, -80, 80];
+  function explodeSmall(x, y) {
+    rings.push({ x, y, r: 6 * U, life: .2 });
+    for (const o of rocks) if (!o.dead && Math.hypot(o.x - x, o.y - y) < 55 * U + o.r) hitRock(o, 2);
+  }
+  function hurt() {
+    if (invul > 0 || bh) return;
+    if (pw.barrier > 0) { pw.barrier--; invul = .6; sfx.barrier(); burst(ship.x, ship.y, '#5fe0ff', 20); return; }
+    lives--; downgrade();
+    invul = 1.5; shake = .3; sfx.hit(); burst(ship.x, ship.y, '#ff7a4a', 24);
+    if (navigator.vibrate) navigator.vibrate(60);
+    if (lives <= 0) { burst(ship.x, ship.y, '#fff', 40); gameOver(); }
+  }
+  function eb(x, y, a, sp, r) { ebul.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: (r || 7) * U }); }
+  function bossDefeated(b) {
+    score += 1000 * stage; boss = null; ebul = []; beams = [];
+    for (let i = 0; i < 6; i++) rings.push({ x: b.x + (Math.random() - .5) * b.r * 2, y: b.y + (Math.random() - .5) * b.r, r: 10 * U, life: .3 + i * .06 });
+    burst(b.x, b.y, '#fff', 60); burst(b.x, b.y, '#ffb36b', 40);
+    for (let i = 0; i < 3; i++) spawnItem(b.x + (i - 1) * 60 * U, b.y, i === 0 ? 'shot' : i === 1 ? (Math.random() < .5 ? 'laser' : 'wave') : randType(true));
+    banner = { t: 2.8, text: 'STAGE ' + stage + ' CLEAR!', sub: '+' + 1000 * stage, color: '#ffd84a' };
+    stage++; nextBoss = score + 1500 + 500 * stage; sfx.power();
+    if (easy && stage >= 12) { easy = false; banner.sub += '　難易度が元に戻る…'; }
+  }
+/* ---------- 武器（レーザー・ウェーブ） ---------- */
+  function downgrade() {
+    if (pw.shot > 1) pw.shot--;
+    if (pw.wpn !== 'normal') { if (pw[pw.wpn] > 1) pw[pw.wpn]--; else pw.wpn = 'normal'; }
+  }
+  function waveShots(sp) {
+    const n = [2, 3, 4, 6][pw.wave - 1];
+    for (let i = 0; i < n; i++) bullets.push({ x: ship.x, x0: ship.x, y: ship.y - ship.r * U, vx: 0, vy: -sp * .9, wave: true, age: 0, ph: i * 6.283 / n, pierce: 1, dmg: 1 });
+  }
+  function laserUpdate(dt) {
+    laserOn = pw.wpn === 'laser' && !shipGone;
+    if (!laserOn) return;
+    const lv = pw.laser, w = (10 + 7 * lv) * U, dps = 6 + 3.5 * lv;
+    for (const o of rocks) if (!o.dead && o.y < ship.y && Math.abs(o.x - ship.x) < w / 2 + o.r * .8) hitRock(o, dps * dt);
+    for (const b of ebul) if (b.y < ship.y && Math.abs(b.x - ship.x) < w / 2 + b.r) b.dead = true;   // 敵弾を消す
+    laserT -= dt; if (laserT <= 0) { laserT = .12; beep(200 + lv * 40, .1, 'sawtooth', .02, 60); }
+  }
+
+  /* ---------- 敵（ステージごとに種類が増える） ---------- */
+  const ENEMY_TYPES = ['scout', 'swoop', 'dive', 'spinner', 'rear'];
+  function spawnEnemy(stage) {
+    const type = ENEMY_TYPES[Math.floor(Math.random() * Math.min(5, stage))];
+    const r = (type === 'spinner' ? 28 : 22) * U;
+    const hp = (type === 'spinner' ? 14 : type === 'dive' ? 3 : 4) + stage;
+    const base = { kind: 'enemy', type, r, hp, vx: 0, vy: 0, rot: 0, vr: 0, flash: 0, t: 0, ph: Math.random() * 6, fire: 1 + Math.random(), a: 0 };
+    if (type === 'swoop') {                                  // 横から3機編隊
+      const dir = Math.random() < .5 ? 1 : -1;
+      for (let i = 0; i < 3; i++) rocks.push({ ...base, dir, t: -i * .35, x: dir > 0 ? -r : W + r, y: H * .14 });
+      return;
+    }
+    const x = type === 'spinner' ? W * (.2 + Math.random() * .6) : r + Math.random() * (W - 2 * r);
+    rocks.push({ ...base, x, y: type === 'rear' ? H + r : -r });   // rear は画面下から出現
+  }
+  function enemyAI(o, dt, stage) {
+    o.t += dt; const ty = o.type;
+    if (ty === 'scout') { o.vy = 90 * U; o.vx = Math.cos(o.t * 2 + o.ph) * 90 * U; o.x = Math.min(Math.max(o.x, o.r), W - o.r); }
+    else if (ty === 'swoop') { if (o.t < 0) o.vx = o.vy = 0; else { o.vx = o.dir * 230 * U; o.vy = Math.cos(o.t * 1.6) * 170 * U; } }
+    else if (ty === 'dive') {
+      if (o.t < 1) { o.vy = 130 * U; o.vx = 0; }
+      else if (!o.locked) { o.locked = true; const a = Math.atan2(ship.y - o.y, ship.x - o.x); o.vx = Math.cos(a) * 420 * U; o.vy = Math.sin(a) * 420 * U; beep(500, .15, 'sawtooth', .05, 300); }
+    }
+    else if (ty === 'spinner') { o.vx = 0; o.vy = o.t > 8 ? -140 * U : (o.y < H * .22 ? 110 * U : 0); }
+    else if (ty === 'rear') { o.vx = 0; o.vy = o.t < 1 ? 0 : o.t > 9 ? -150 * U : (o.y > H * .72 ? -170 * U : -20 * U); }
+    if (o.t > 1.5 && (o.x < -120 * U || o.x > W + 120 * U || o.y < -120 * U)) o.dead = true;
+    if (o.t <= 0 || o.y < 0 || o.y > H) return;
+    o.fire -= dt;
+    const aim = Math.atan2(ship.y - o.y, ship.x - o.x), sp = (200 + stage * 15) * U;
+    if (ty === 'spinner') {
+      if (o.fire <= 0) { o.fire = .11; o.a += .55; eb(o.x, o.y, o.a, 170 * U); if (stage >= 5) eb(o.x, o.y, o.a + Math.PI, 170 * U); }
+    } else if (o.fire <= 0 && ty !== 'dive' && !(ty === 'rear' && o.t < 1.2)) {
+      const n = ty === 'swoop' ? 3 : ty === 'rear' ? 2 : stage < 3 ? 1 : stage < 5 ? 2 : 3;
+      o.fire = Math.max(.9, (ty === 'swoop' ? 1.4 : ty === 'rear' ? 1.5 : 2) - stage * .05);
+      for (let i = 0; i < n; i++) eb(o.x, o.y, aim + (i - (n - 1) / 2) * .28, sp);
+      beep(200, .08, 'square', .03, -80);
+    }
+  }
+
+  /* ---------- ボス（5形態・出現方向が変化） ---------- */
+  const BOSS_FORMS = [
+    { dir: 'top',    seq: ['fan', 'ring', 'rain'] },
+    { dir: 'right',  seq: ['spiral', 'fan', 'ring'] },
+    { dir: 'bottom', seq: ['beam', 'fan', 'rain'] },
+    { dir: 'left',   seq: ['spiral', 'beam', 'ring'] },
+    { dir: 'top',    seq: ['fan', 'spiral', 'beam', 'ring', 'rain'] }
+  ];
+  function startBoss() {
+    const form = (stage - 1) % 5, F = BOSS_FORMS[form], r = (62 + form * 4) * U, hp = 90 + 70 * (stage - 1);
+    const tgt = { top: [W / 2, Math.max(H * .2, 110 * U)], right: [W * .72, H * .24], bottom: [W / 2, H * .3], left: [W * .28, H * .24] }[F.dir];
+    const st = { top: [W / 2, -r], right: [W + r, H * .24], bottom: [W / 2, H + r], left: [-r, H * .24] }[F.dir];
+    boss = { kind: 'boss', form, dir: F.dir, seq: F.seq, x: st[0], y: st[1], tx: tgt[0], ty: tgt[1], r, vx: 0, vy: 0, rot: 0, vr: 0,
+      hp, maxhp: hp, flash: 0, t: 0, fire: 1.2, ph: 0, enter: true, spin: 0, spT: 0, a: 0 };
+    rocks.push(boss);
+    banner = { t: 2.8, text: '⚠ WARNING ⚠', sub: 'STAGE ' + stage + ' BOSS', color: '#ff5a5a' };
+    beep(110, .6, 'sawtooth', .12, 60);
+  }
+  function bossUpdate(dt) {
+    const b = boss; b.t += dt;
+    if (b.enter) {
+      if (b.t < 1.5) return;                                       // 警告矢印の猶予
+      const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy), step = (b.dir === 'bottom' ? 240 : 150) * U * dt;
+      if (b.dir === 'bottom') shake = Math.max(shake, .08);        // 下から迫る振動
+      if (d <= step) { b.x = b.tx; b.y = b.ty; b.enter = false; shake = .3; } else { b.x += dx / d * step; b.y += dy / d * step; }
+      return;
+    }
+    const A = W / 2 - b.r - 10 * U, w = .8 + stage * .06, f = b.form;
+    let dx = W / 2 + Math.sin(b.t * w) * A, dy = b.ty;
+    if (f === 1) { dx = b.tx + Math.sin(b.t * w) * A * .5; dy = b.ty + Math.sin(b.t * 1.3) * 40 * U; }
+    else if (f === 2) dx = W / 2 + Math.sin(b.t * w * .8) * A;
+    else if (f === 3) { dx = W / 2 + Math.sin(b.t * w) * A * .8; dy = b.ty + Math.sin(b.t * w * 2) * 50 * U; }
+    else if (f === 4) { dx = W / 2 + Math.sin(b.t * w * 1.2) * A; dy = b.ty + Math.sin(b.t * 1.7) * 35 * U; }
+    const k = Math.min(1, dt * 3);
+    b.x = Math.min(Math.max(b.x + (dx - b.x) * k, b.r), W - b.r); b.y += (dy - b.y) * k;
+    const rage = b.hp < b.maxhp * .5, sp = (230 + stage * 18) * U;
+    if (b.spin > 0) {                                              // 渦巻き弾
+      b.spin -= dt; b.spT -= dt;
+      if (b.spT <= 0) {
+        b.spT = .08; b.a += .5;
+        for (let i = 0; i < (rage ? 4 : 2); i++) eb(b.x, b.y, b.a + i * (rage ? Math.PI / 2 : Math.PI), sp * .7);
+      }
+      return;
+    }
+    b.fire -= dt; if (b.fire > 0) return;
+    const kind = b.seq[b.ph % b.seq.length]; b.ph++;
+    if (kind === 'fan') {
+      const a = Math.atan2(ship.y - b.y, ship.x - b.x), n = (rage ? 7 : 5) + (stage >= 4 ? 2 : 0);
+      for (let i = 0; i < n; i++) eb(b.x, b.y, a + (i - (n - 1) / 2) * .2, sp);
+      b.fire = rage ? .9 : 1.3;
+    } else if (kind === 'ring') {
+      const n = (rage ? 20 : 14) + (stage >= 3 ? 4 : 0), off = Math.random() * 6.283;
+      for (let i = 0; i < n; i++) eb(b.x, b.y, off + i * 6.283 / n, sp * .8);
+      b.fire = rage ? 1 : 1.5;
+    } else if (kind === 'rain') {
+      for (let i = 0; i < (rage ? 9 : 6) + stage; i++) eb(Math.random() * W, -10, Math.PI / 2, sp * .9);
+      b.fire = 1.1;
+    } else if (kind === 'spiral') { b.spin = rage ? 3 : 2.2; b.fire = .7; }
+    else {                                                         // 予告付き極太ビーム
+      const n = rage ? 3 : 2;
+      for (let i = 0; i < n; i++) beams.push({ x: i === 0 ? ship.x : Math.random() * W, w: 70 * U, t: 0, warn: 1.1, dur: .7 });
+      b.fire = 1.8; beep(300, .3, 'sine', .06, 200);
+    }
+    beep(150, .12, 'sawtooth', .05, -60);
+  }
+  function startGiant() {
+    const r = Math.max(W * .6, H * .5);
+    const cracks = Array.from({ length: 18 }, () => ({ a: Math.random() * 6.283, l: .25 + Math.random() * .6, w: [Math.random() - .5, Math.random() - .5, Math.random() - .5] }));
+    giant = { kind: 'giant', x: W / 2, y: -r * 1.05, r, vx: 0, vy: (H + r * .4) / 20, rot: 0, vr: .04, hp: 1e9, flash: 0, dmgTaken: 0, cracks, shape: Array.from({ length: 28 }, () => Math.random()) };
+    rocks.push(giant);
+    banner = { t: 3.5, text: '⚠ 巨大隕石 接近 ⚠', sub: '', color: '#ff9a2e' };
+    beep(80, 1, 'sawtooth', .15, 30);
+  }
+  function giantImpact() {
+    giant.dead = true; giant = null; giantDone = true;
+    easy = true; lives = 1; pw = { shot: 1, missile: 0, barrier: 0, wpn: 'normal', laser: 0, wave: 0 };   // ライフ1・全レベルリセット
+    ebul = []; beams = []; invul = 2.5; shake = .9; bombFlash = .6; sfx.hit();
+    burst(ship.x, ship.y, '#ff7a4a', 60); burst(ship.x, ship.y, '#fff', 40);
+    if (navigator.vibrate) navigator.vibrate([100, 50, 200]);
+    banner = { t: 3, text: '💥 直撃！', sub: 'ライフ1・全レベルリセット／難易度ダウン', color: '#ff5a5a' };
+  }
+const THEMES = [['#050816', '#1a1040', '#fff'], ['#1a0510', '#401020', '#ffb0c0'], ['#031a10', '#104030', '#b0ffd0'], ['#1a1503', '#403010', '#ffe0a0']];
+  const WORLD_NAMES = ['遠い未来', '太古の宇宙', '時の果て'];
+  function startBH() {
+    bh = { x: W / 2, y: H * .33, R: Math.min(W, H) * .2, r: 0, t: 0, phase: 'grow' };
+    banner = { t: 3.5, text: '⚠ ブラックホール出現 ⚠', sub: 'すべてが吸い込まれる…', color: '#c9a0ff' };
+    beep(60, 1.2, 'sawtooth', .15, 20);
+  }
+  function bhUpdate(dt) {
+    const h = bh; h.t += dt;
+    if (h.phase === 'grow') { h.r = h.R * Math.min(1, h.t / 3); if (h.t >= 3) { h.phase = 'suck'; h.t = 0; } }
+    if (h.phase === 'grow' || h.phase === 'suck') {
+      const prog = h.phase === 'suck' ? Math.min(1, h.t / 9) : 0;
+      const pull = (150 + 900 * prog + (h.phase === 'grow' ? h.t * 60 : 0)) * U;
+      ctl = h.phase === 'suck' ? 16 - 13 * prog : 16 - h.t * .7;          // 操作が重くなる
+      if (Math.random() < .1) shake = Math.max(shake, .1);
+      const drag = (o, k) => {
+        const dx = h.x - o.x, dy = h.y - o.y, d = Math.hypot(dx, dy) || 1, f = pull * Math.min(3, h.R * 2 / d) * k * dt;
+        o.x += dx / d * f; o.y += dy / d * f;
+        if (d < h.r * .35) { if (Math.random() < .3) burst(o.x, o.y, '#a066ff', 2); return true; }
+        return false;
+      };
+      for (const o of rocks) if (!o.dead && o.kind !== 'boss' && drag(o, 1)) o.dead = true;
+      for (const o of items) if (!o.dead && drag(o, 1.3)) o.dead = true;
+      for (const b of ebul) if (!b.dead && drag(b, 1.5)) b.dead = true;
+      for (const b of bullets) if (!b.dead && drag(b, 1.2)) b.dead = true;
+      if (!shipGone) {
+        const dx = h.x - ship.x, dy = h.y - ship.y, d = Math.hypot(dx, dy) || 1, f = pull * .7 * dt;
+        ship.x += dx / d * f; ship.y += dy / d * f; ship.tx += dx / d * f; ship.ty += dy / d * f;
+        if (d < h.r * .3) { shipGone = true; sfx.hit(); burst(ship.x, ship.y, '#a066ff', 30); }
+      }
+      if (h.phase === 'suck' && h.t >= 9) {                               // すべてを飲み込む
+        if (!shipGone) { shipGone = true; burst(ship.x, ship.y, '#a066ff', 30); }
+        for (const o of rocks) if (o.kind !== 'boss') o.dead = true;
+        ebul = []; items = []; bullets = []; missiles = []; beams = [];
+        h.phase = 'warp'; h.t = 0; ctl = 16; bombFlash = .4; sfx.power();
+        banner = { t: 3, text: '🌀 タイムワープ！', sub: '', color: '#c9a0ff' };
+      }
+    } else {                                                              // warp
+      shake = Math.max(shake, .1);
+      if (h.t > 3.2) endBH();
+    }
+  }
+  function endBH() {
+    bh = null; bhDone = true; shipGone = false; ctl = 16; world++;
+    ship.x = ship.tx = W / 2; ship.y = ship.ty = H * .75; invul = 3;
+    rocks = []; ebul = []; items = []; bullets = []; missiles = []; beams = [];
+    score += 5000; nextBoss = score + 1500 + 500 * stage; bombFlash = .57;
+    banner = { t: 3.5, text: 'WORLD ' + world, sub: WORLD_NAMES[(world - 2) % WORLD_NAMES.length] + '　+5000', color: '#9ae7ff' };
+    sfx.power();
+  }
+  function stageUpdate(dt) {
+    const bhLock = !bhDone && stage > 20;                // ステージ20超えでブラックホール
+    if (bhLock && !bh && !boss && !giant) { bhWait -= dt; if (bhWait <= 0) startBH(); }
+    if (bh) bhUpdate(dt);
+    const lock = !giantDone && stage > 10;               // ステージ10超えで巨大隕石イベント
+    if (lock && !giant && !boss) { giantWait -= dt; if (giantWait <= 0) startGiant(); }
+    if (giant) {
+      if (Math.random() < .08) shake = Math.max(shake, .12);
+      if (Math.hypot(giant.x - ship.x, giant.y - ship.y) < giant.r * .92 + ship.r * U * .5) giantImpact();
+    }
+    if (!boss && !lock && !bhLock) {
+      if (score >= nextBoss) startBoss();
+      else { enemyT -= dt; if (enemyT <= 0) { enemyT = easy ? 5.1 : Math.max(1.8, 5.5 - stage * .4 - elapsed * .01); spawnEnemy(easy ? 1 : stage); } }
+    }
+    for (const o of rocks) if (o.kind === 'enemy' && !o.dead) enemyAI(o, dt, easy ? 1 : stage);
+    if (boss && !boss.dead) bossUpdate(dt);
+    for (const b of ebul) {
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (invul <= 0 && !bh && Math.hypot(b.x - ship.x, b.y - ship.y) < b.r + ship.r * U * .55) {
+        b.dead = true; hurt(); if (state !== 'play') return;
+      }
+    }
+    ebul = ebul.filter(b => !b.dead && b.y > -40 && b.y < H + 40 && b.x > -40 && b.x < W + 40);
+    for (const m of beams) {
+      m.t += dt;
+      if (m.t > m.warn && invul <= 0 && Math.abs(ship.x - m.x) < m.w / 2 + ship.r * U * .5) { hurt(); if (state !== 'play') return; }
+    }
+    beams = beams.filter(m => m.t < m.warn + m.dur);
+    if (banner.t > 0) banner.t -= dt;
+    if (bombFlash > 0) bombFlash -= dt;
+  }
+
+  /* ---------- 更新 ---------- */
+  function update(dt) {
+    elapsed += dt;
+    {                                                   // キーボード移動
+      const kx = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
+      const ky = (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0);
+      if (kx || ky) {
+        const k = (kx && ky ? .7071 : 1) * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 260 : 560) * U * dt;
+        ship.tx = Math.min(Math.max(ship.tx + kx * k, 20 * U), W - 20 * U);
+        ship.ty = Math.min(Math.max(ship.ty + ky * k, H * .35), H - 50 * U);
+      }
+    }
+    const speedBase = easy ? 170 * U : (170 + Math.min(elapsed * 6, 380)) * U * (1 + .08 * (stage - 1));   // 時間と共に加速
+    ship.x += (ship.tx - ship.x) * Math.min(1, dt * ctl);
+    ship.y += (ship.ty - ship.y) * Math.min(1, dt * ctl);
+    if (invul > 0) invul -= dt;
+    if (shake > 0) shake -= dt;
+
+    spawnT -= dt;
+    if (spawnT <= 0) {
+      spawnT = (easy ? .85 : Math.max(.22, .85 - elapsed * .011)) * (boss ? 2.2 : 1);
+      const r = (16 + Math.random() * 26) * U;
+      rocks.push({ x: r + Math.random() * (W - 2 * r), y: -r, r,
+        vy: speedBase * (.8 + Math.random() * .6), vx: (Math.random() - .5) * 60 * U,
+        rot: 0, vr: (Math.random() - .5) * 4, hp: Math.max(1, Math.round(r / U / 11)), flash: 0 });
+    }
+    itemT -= dt;
+    if (itemT <= 0) {
+      itemT = easy ? .9 + Math.random() * .7 : 2 + Math.random() * 1.6;
+      const ir = 17 * U;
+      spawnItem(ir + Math.random() * (W - 2 * ir), -ir, randType(false));
+    }
+
+    const sr = ship.r * U;
+    for (const o of rocks) {
+      o.x += o.vx * dt; o.y += o.vy * dt; o.rot += o.vr * dt;
+      if (invul <= 0 && !bh && (!o.kind || o.type === 'dive') && Math.hypot(o.x - ship.x, o.y - ship.y) < o.r * .85 + sr * .7) {
+        o.dead = true; burst(o.x, o.y, '#9aa', 10);
+        if (pw.barrier > 0) { pw.barrier--; invul = .6; sfx.barrier(); burst(ship.x, ship.y, '#5fe0ff', 20); continue; }
+        lives--; downgrade(); invul = 1.5; shake = .3; sfx.hit();
+        burst(ship.x, ship.y, '#ff7a4a', 24);
+        if (navigator.vibrate) navigator.vibrate(60);
+        if (lives <= 0) { burst(ship.x, ship.y, '#fff', 40); gameOver(); return; }
+      }
+    }
+    for (const it of items) {
+      it.y += it.vy * dt; it.t += dt;
+      if (Math.hypot(it.x - ship.x, it.y - ship.y) < it.r + sr) {
+        it.dead = true; collect(it);
+      }
+    }
+    shootUpdate(dt);
+    stageUpdate(dt);
+    if (state !== 'play') return;
+    elapsed_score += dt;
+    if (elapsed_score >= 1) { elapsed_score -= 1; score += 10; }   // 生存ボーナス
+
+    rocks = rocks.filter(o => !o.dead && o.y < H + 80 * U);
+    items = items.filter(o => !o.dead && o.y < H + 40 * U);
+    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+    parts = parts.filter(p => p.life > 0);
+  }
+  let elapsed_score = 0;
+
+  /* ---------- 描画 ---------- */
+  function drawStars(dt, move) {
+    ctx.fillStyle = THEMES[(world - 1) % THEMES.length][2];
+    for (const s of stars) {
+      if (move) { s.y += s.z * 40 * U * dt; if (s.y > H) { s.y = 0; s.x = Math.random() * W; } }
+      s.tw += dt * 3;
+      ctx.globalAlpha = .4 + .4 * Math.sin(s.tw);
+      ctx.fillRect(s.x, s.y, 2 * s.z, 2 * s.z);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawShip() {
+    if (invul > 0 && Math.floor(invul * 12) % 2 === 0) return;
+    const r = ship.r * U;
+    ctx.save(); ctx.translate(ship.x, ship.y);
+    const f = r * (.8 + Math.random() * .5);                 // 炎
+    ctx.fillStyle = '#ff9a2e'; ctx.beginPath();
+    ctx.moveTo(-r * .4, r * .7); ctx.lineTo(0, r * .7 + f); ctx.lineTo(r * .4, r * .7); ctx.fill();
+    ctx.fillStyle = '#7fb4ff'; ctx.beginPath();              // 翼
+    ctx.moveTo(0, -r * 1.2); ctx.lineTo(r * 1.1, r * .8); ctx.lineTo(0, r * .45); ctx.lineTo(-r * 1.1, r * .8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8f1ff'; ctx.beginPath();              // 胴体
+    ctx.moveTo(0, -r * 1.2); ctx.lineTo(r * .45, r * .7); ctx.lineTo(-r * .45, r * .7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#39b6ff'; ctx.beginPath(); ctx.arc(0, -r * .2, r * .22, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+  function drawRock(o) {
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.rot);
+    ctx.fillStyle = o.flash > 0 ? '#fff' : '#8a7a6a'; ctx.beginPath(); ctx.arc(0, 0, o.r, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#6b5d50';
+    ctx.beginPath(); ctx.arc(-o.r * .3, -o.r * .2, o.r * .25, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.arc(o.r * .3, o.r * .25, o.r * .18, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.arc(o.r * .1, -o.r * .5, o.r * .12, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+  function drawStarItem(it) {
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.t * 2);
+    const s = 1 + .12 * Math.sin(it.t * 8);
+    ctx.fillStyle = '#ffd84a'; ctx.shadowColor = '#ffd84a'; ctx.shadowBlur = 14;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rr = (i % 2 ? .45 : 1) * it.r * s, a = -Math.PI / 2 + i * Math.PI / 5;
+      ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  function drawItem(it) {
+    if (it.type === 'star') return drawStarItem(it);
+    const d = ITEM[it.type], r = it.r * (1 + .06 * Math.sin(it.t * 8));
+    ctx.save(); ctx.translate(it.x, it.y);
+    ctx.fillStyle = d.c + '55'; ctx.strokeStyle = d.c; ctx.lineWidth = 3 * U + 1;
+    ctx.shadowColor = d.c; ctx.shadowBlur = 16;
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.25, 0, 6.283); ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = 0; ctx.font = `${r * 1.5}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; ctx.fillText(d.e, 0, 2);
+    ctx.restore();
+  }
+  function drawShots() {
+    drawLaser();
+    ctx.fillStyle = '#fff176';
+    for (const b of bullets) {
+      ctx.fillStyle = b.wave ? '#4dffb8' : b.cannon ? (b.boom ? '#ff6a3d' : '#ffb347') : '#fff176';
+      const k = b.cannon ? 2 : 1;
+      ctx.beginPath(); ctx.ellipse(b.x, b.y, (3 * U + 1) * k, (9 * U + 2) * k * .8, Math.atan2(b.vx, -b.vy), 0, 6.283); ctx.fill();
+    }
+    for (const m of missiles) {
+      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(Math.atan2(m.vy, m.vx) + Math.PI / 2);
+      const s = Math.max(U, .7);
+      ctx.fillStyle = '#eee'; ctx.fillRect(-4 * s, -8 * s, 8 * s, 18 * s);
+      ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.moveTo(-4 * s, -8 * s); ctx.lineTo(0, -16 * s); ctx.lineTo(4 * s, -8 * s); ctx.fill();
+      ctx.fillStyle = '#ff9a2e'; ctx.beginPath(); ctx.moveTo(-3 * s, 10 * s); ctx.lineTo(0, 20 * s); ctx.lineTo(3 * s, 10 * s); ctx.fill();
+      ctx.restore();
+    }
+    ctx.lineWidth = 4;
+    for (const r of rings) { ctx.strokeStyle = `rgba(255,200,100,${Math.max(r.life / .35, 0)})`; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, 6.283); ctx.stroke(); }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${Math.max(16, 20 * U)}px -apple-system, sans-serif`;
+    for (const p of popups) { ctx.globalAlpha = Math.max(1 - p.t / 1.2, 0); ctx.fillStyle = p.color; ctx.fillText(p.text, Math.min(Math.max(p.x, 80), W - 80), p.y); }
+    ctx.globalAlpha = 1;
+  }
+  function drawBarrier() {
+    if (pw.barrier <= 0) return;
+    ctx.save(); ctx.translate(ship.x, ship.y);
+    ctx.strokeStyle = '#5fe0ff'; ctx.shadowColor = '#5fe0ff'; ctx.shadowBlur = 14; ctx.lineWidth = 3;
+    for (let i = 0; i < pw.barrier; i++) { ctx.globalAlpha = .9 - i * .2; ctx.beginPath(); ctx.arc(0, 0, ship.r * U * (1.9 + i * .35), 0, 6.283); ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawFoe(o) {
+    if (o.kind === 'giant') return drawGiant(o);
+    const bs = o.kind === 'boss', r = o.r, now = performance.now();
+    const f = o.flash > 0 || (o.type === 'dive' && !o.locked && Math.floor(now / 100) % 2);
+    const hue = bs ? (o.form * 65 + 340) % 360 : ({ scout: 280, swoop: 190, dive: 0, spinner: 40, rear: 120 })[o.type];
+    const body = f ? '#fff' : `hsl(${hue},65%,45%)`, dark = f ? '#fff' : `hsl(${hue},40%,28%)`, light = f ? '#fff' : `hsl(${hue},70%,66%)`;
+    ctx.save(); ctx.translate(o.x, o.y);
+    if (o.type === 'dive') {                         // 突撃機
+      ctx.rotate(Math.atan2(o.vy, o.vx) - Math.PI / 2 + (o.locked ? 0 : 0));
+      ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(0, r * 1.1); ctx.lineTo(r * .85, -r * .8); ctx.lineTo(-r * .85, -r * .8); ctx.closePath(); ctx.fill();
+      ctx.restore(); return;
+    }
+    if (bs) {
+      ctx.fillStyle = dark;
+      if (o.form === 0) { ctx.fillRect(-r * .85, r * .2, r * .2, r * .6); ctx.fillRect(r * .65, r * .2, r * .2, r * .6);
+        for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * r * .4 - r * .12, -r * .45); ctx.lineTo(i * r * .4, -r * .8); ctx.lineTo(i * r * .4 + r * .12, -r * .45); ctx.fill(); } }
+      else if (o.form === 1) { for (const sx of [-1, 1]) { ctx.fillRect(sx * r * .9 - r * .2, -r * .05, r * .4, r * .1); ctx.fillStyle = light; ctx.beginPath(); ctx.arc(sx * r * 1.35, Math.sin(now / 300) * r * .15, r * .28, 0, 6.283); ctx.fill(); ctx.fillStyle = dark; } }
+      else if (o.form === 2) { for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * r * .35, -r * .4); ctx.lineTo(sx * r * .9, -r * 1.1); ctx.lineTo(sx * r * .75, -r * .2); ctx.fill(); ctx.fillRect(sx * r * .5 - r * .08, r * .3, r * .16, r * .7); } }
+      else if (o.form === 3) { ctx.save(); ctx.rotate(now / 400); for (let i = 0; i < 3; i++) { ctx.rotate(2.094); ctx.fillRect(r * .8, -r * .07, r * .55, r * .14); ctx.fillRect(-r * 1.35, -r * .07, r * .55, r * .14); } ctx.restore(); }
+      else { for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(i * r * .3 - r * .1, -r * .45); ctx.lineTo(i * r * .3, -r * (.9 + (i % 2 ? 0 : .25))); ctx.lineTo(i * r * .3 + r * .1, -r * .45); ctx.fill(); }
+        for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * r * 1.1, 0, r * .22, 0, 6.283); ctx.fill(); } }
+    }
+    ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(0, 0, r, r * .55, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = light; ctx.beginPath(); ctx.arc(0, -r * .1, r * .5, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = bs ? '#ff2b2b' : '#7dff9a';
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * r * .2, -r * .22, r * .1, 0, 6.283); ctx.fill(); }
+    ctx.restore();
+  }
+  function drawGiant(o) {
+    const prog = Math.min(1, o.dmgTaken / 1800), r = o.r;
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.rot);
+    const path = () => {                                // 欠けていく不規則な輪郭（当たり判定は変わらない）
+      ctx.beginPath();
+      for (let i = 0; i < 28; i++) { const a = i * 6.283 / 28, q = r * (1 - .25 * prog * o.shape[i]); if (i) ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); else ctx.moveTo(Math.cos(a) * q, Math.sin(a) * q); }
+      ctx.closePath();
+    };
+    ctx.fillStyle = o.flash > 0 ? '#e8d8c4' : '#6e5a48'; path(); ctx.fill();
+    ctx.fillStyle = '#54443a';
+    for (const [cx, cy, cr] of [[-.35, -.25, .22], [.3, -.4, .16], [.1, .25, .28], [-.45, .35, .14], [.5, .2, .12]]) { ctx.beginPath(); ctx.arc(cx * r, cy * r, cr * r, 0, 6.283); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(255,140,50,.5)'; ctx.lineWidth = 8 * U; path(); ctx.stroke();
+    ctx.strokeStyle = '#ff8a2e'; ctx.shadowColor = '#ff6a00'; ctx.shadowBlur = 8; ctx.lineWidth = Math.max(2, 4 * U);
+    const n = Math.floor(prog * o.cracks.length);
+    for (let i = 0; i < n; i++) {
+      const c = o.cracks[i]; let x = Math.cos(c.a) * r * .1, y = Math.sin(c.a) * r * .1;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 1; k <= 4; k++) { const a = c.a + c.w[k % 3] * .8; x += Math.cos(a) * r * c.l / 4; y += Math.sin(a) * r * c.l / 4; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawBH() {
+    if (!bh) return;
+    const h = bh, r = h.r, now = performance.now() / 1000;
+    for (let i = 0; i < 3; i++) {                                         // 降着円盤
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(now * (1.2 + i * .5) * (i % 2 ? -1 : 1));
+      ctx.strokeStyle = `hsla(${270 + i * 30},90%,${60 + i * 8}%,${.5 - i * .1})`; ctx.lineWidth = r * .12;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * (1.5 + i * .35), r * (.6 + i * .2), 0, .3, 5.4); ctx.stroke(); ctx.restore();
+    }
+    const g = ctx.createRadialGradient(h.x, h.y, r * .2, h.x, h.y, r * 1.25 + 1);
+    g.addColorStop(0, '#000'); g.addColorStop(.7, '#000'); g.addColorStop(1, 'rgba(120,60,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(h.x, h.y, r * 1.25, 0, 6.283); ctx.fill();
+  }
+  function drawWarp() {
+    if (!bh || bh.phase !== 'warp') return;
+    const t = bh.t, L = Math.hypot(W, H), n = 70;
+    ctx.save(); ctx.translate(W / 2, H / 2);
+    for (let i = 0; i < n; i++) {
+      const a = i * 6.283 / n + Math.sin(i * 12.9), sp = (t * 1.8 + i * .137) % 1, r0 = L * .5 * sp * sp, r1 = r0 + L * .12 * sp + 10;
+      ctx.strokeStyle = `hsla(${(i * 9 + t * 200) % 360},100%,70%,${.25 + .6 * sp})`; ctx.lineWidth = 2 + sp * 4;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = `rgba(255,255,255,${Math.max(0, (t - 1.8) / 1.4)})`; ctx.fillRect(0, 0, W, H);
+  }
+  function drawLaser() {
+    if (!laserOn || state === 'over') return;
+    const lv = pw.laser, w = (10 + 7 * lv) * U * (.85 + .15 * Math.sin(performance.now() / 40)), y0 = ship.y - ship.r * U;
+    const g = ctx.createLinearGradient(ship.x - w / 2, 0, ship.x + w / 2, 0);
+    g.addColorStop(0, 'rgba(77,195,255,0)'); g.addColorStop(.3, 'rgba(77,195,255,.85)'); g.addColorStop(.5, '#fff');
+    g.addColorStop(.7, 'rgba(77,195,255,.85)'); g.addColorStop(1, 'rgba(77,195,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(ship.x - w / 2, 0, w, y0);
+  }
+  function drawBeams() {
+    for (const m of beams) {
+      if (m.t < m.warn) { ctx.fillStyle = `rgba(255,60,90,${.12 + .18 * (Math.floor(m.t * 12) % 2)})`; ctx.fillRect(m.x - m.w * .15, 0, m.w * .3, H); }
+      else {
+        ctx.shadowColor = '#ff3d8b'; ctx.shadowBlur = 20; ctx.fillStyle = '#ff9ad0'; ctx.fillRect(m.x - m.w / 2, 0, m.w, H);
+        ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillRect(m.x - m.w * .2, 0, m.w * .4, H);
+      }
+    }
+    if (Math.floor(performance.now() / 150) % 2) {                 // 出現警告の矢印
+      ctx.font = `bold ${40 * Math.max(U, .8)}px sans-serif`; ctx.fillStyle = '#ff5a5a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const o of rocks) if (o.type === 'rear' && o.t < 1 && !o.dead) ctx.fillText('▲', o.x, H - 40 * U);
+      if (boss && boss.enter && banner.t > 0) {
+        const d = boss.dir;
+        if (d === 'top') ctx.fillText('▼', W / 2, 80 * U); else if (d === 'bottom') ctx.fillText('▲', W / 2, H - 80 * U);
+        else if (d === 'left') ctx.fillText('▶', 50 * U, H * .24); else ctx.fillText('◀', W - 50 * U, H * .24);
+      }
+    }
+  }
+  function drawWings() {
+    if (pw.shot >= 3) {
+      const g = ctx.createRadialGradient(ship.x, ship.y, 0, ship.x, ship.y, ship.r * U * (1.5 + pw.shot * .3));
+      g.addColorStop(0, `hsla(${190 + pw.shot * 20},100%,70%,.4)`); g.addColorStop(1, `hsla(${190 + pw.shot * 20},100%,70%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ship.x, ship.y, ship.r * U * (1.5 + pw.shot * .3), 0, 6.283); ctx.fill();
+    }
+    const wn = pw.shot >= 7 ? 4 : pw.shot >= 5 ? 2 : 0, now = performance.now() / 200;
+    for (let i = 0; i < wn; i++) {
+      const r = 11 * U;
+      ctx.save(); ctx.translate(ship.x + WING_X[i] * U, ship.y + 12 * U + Math.sin(now + i) * 2 * U);
+      ctx.fillStyle = '#ff9a2e'; ctx.beginPath(); ctx.moveTo(-r * .3, r * .6); ctx.lineTo(0, r * .6 + r * (.6 + Math.random() * .5)); ctx.lineTo(r * .3, r * .6); ctx.fill();
+      ctx.fillStyle = '#ffd36b'; ctx.beginPath(); ctx.moveTo(0, -r * 1.2); ctx.lineTo(r * .9, r * .8); ctx.lineTo(0, r * .4); ctx.lineTo(-r * .9, r * .8); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+  function drawFoeExtras() {
+    drawBeams();
+    ctx.fillStyle = '#ff4d6d'; ctx.shadowColor = '#ff4d6d'; ctx.shadowBlur = 8;
+    for (const b of ebul) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.283); ctx.fill(); }
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    ctx.font = `bold ${Math.max(15, 18 * U)}px -apple-system, sans-serif`;
+    ctx.fillText('STAGE ' + stage + (boss ? '' : '   次のボス：' + nextBoss + '点'), W / 2, 26);
+    if (boss && !boss.dead) {
+      const bw = Math.min(W * .55, 420), bx = (W - bw) / 2, k = Math.max(boss.hp, 0) / boss.maxhp;
+      ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(bx, 44, bw, 12);
+      ctx.fillStyle = k > .5 ? '#6bff8a' : '#ff5a5a'; ctx.fillRect(bx, 44, bw * k, 12);
+    }
+    if (banner.t > 0) {
+      ctx.globalAlpha = Math.min(1, banner.t * 1.5); ctx.fillStyle = banner.color;
+      ctx.font = `bold ${Math.min(W * .1, 64)}px -apple-system, sans-serif`; ctx.fillText(banner.text, W / 2, H * .4);
+      ctx.font = `bold ${Math.min(W * .05, 32)}px -apple-system, sans-serif`; ctx.fillText(banner.sub || '', W / 2, H * .4 + Math.min(W * .09, 56));
+      ctx.globalAlpha = 1;
+    }
+    drawWarp();
+    if (bombFlash > 0) { ctx.fillStyle = `rgba(255,255,255,${bombFlash / .4 * .7})`; ctx.fillRect(-20, -20, W + 40, H + 40); }
+  }
+  function drawHUD() {
+    const top = 34 * U + 12;
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(20, 26 * U)}px -apple-system, sans-serif`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('SCORE ' + score, 16, top);
+    ctx.font = `${Math.max(20, 26 * U)}px -apple-system, sans-serif`;
+    ctx.fillText('❤️'.repeat(Math.max(lives, 0)) + '🖤'.repeat(Math.max(0, 3 - lives)), 16, top + 36 * Math.max(U, .8));
+    ctx.font = `bold ${Math.max(16, 20 * U)}px -apple-system, sans-serif`;
+    ctx.fillText(`⚡Lv${pw.shot}  ${pw.wpn === 'laser' ? '🔷Lv' + pw.laser + '  ' : pw.wpn === 'wave' ? '🌊Lv' + pw.wave + '  ' : ''}🚀Lv${pw.missile}  🛡×${pw.barrier}`, 16, top + 72 * Math.max(U, .8));
+  }
+  function render(dt) {
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    const th = THEMES[(world - 1) % THEMES.length]; bg.addColorStop(0, th[0]); bg.addColorStop(1, th[1]);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    drawStars(dt, state === 'play' || state === 'title');
+    if (state === 'play' || state === 'pause' || state === 'over') {
+      ctx.save();
+      if (shake > 0) ctx.translate((Math.random() - .5) * 10 * U, (Math.random() - .5) * 10 * U);
+      drawBH(); items.forEach(drawItem); rocks.forEach(o => o.kind ? drawFoe(o) : drawRock(o)); drawShots(); drawFoeExtras();
+      if (state !== 'over' && !shipGone) { drawWings(); drawShip(); drawBarrier(); }
+      for (const p of parts) { ctx.globalAlpha = Math.max(p.life, 0); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 4 * U, 4 * U); }
+      ctx.globalAlpha = 1; ctx.restore();
+      drawHUD();
+    }
+  }
+
+  /* ---------- メインループ ---------- */
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - last) / 1000, 1 / 20); last = now;
+    if (state === 'play') update(dt);
+    else if (state === 'over') { for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; } parts = parts.filter(p => p.life > 0); }
+    render(dt);
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------- UIイベント ---------- */
+  const cks = ['ck1', 'ck2', 'ck3'].map($);
+  cks.forEach(c => c.addEventListener('change', () => {
+    const ok = cks.every(x => x.checked);
+    $('allowBtn').disabled = !ok; $('allowBtn').style.opacity = ok ? 1 : .4;
+  }));
+  function applyConsent() {
+    canSave = true; soundOn = true;
+    hi = parseInt(store.get(KEY_HI) || '0', 10) || 0;
+  }
+  $('allowBtn').addEventListener('click', () => {
+    initAudio();                                    // iOSの音声制限：ユーザー操作内で有効化
+    store.set(KEY_CONSENT, '1'); applyConsent(); sfx.start(); toTitle();
+  });
+  $('startBtn').addEventListener('click', () => { initAudio(); startGame(); });
+  $('retryBtn').addEventListener('click', () => { initAudio(); startGame(); });
+  $('pauseBtn').addEventListener('click', () => { if (state === 'play') { state = 'pause'; show('pause'); } });
+  $('resumeBtn').addEventListener('click', () => { state = 'play'; show(null); last = performance.now(); });
+  $('quitBtn').addEventListener('click', toTitle);
+  $('resetBtn').addEventListener('click', () => {   // テスト用：許可リセット
+    store.del(KEY_CONSENT); canSave = false; soundOn = false; state = 'init';
+    $('pauseBtn').style.display = 'none';
+    cks.forEach(c => c.checked = false); $('allowBtn').disabled = true; $('allowBtn').style.opacity = .4;
+    show('consent');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'play') { state = 'pause'; show('pause'); }
+  });
+
+  /* ---------- キーボード操作 ---------- */
+  const keys = new Set();
+  const GAME_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
+  window.addEventListener('keydown', e => {
+    if (GAME_KEYS.includes(e.code) && !e.target.closest?.('input, button')) e.preventDefault();
+    keys.add(e.code);
+    if (e.repeat) return;
+    const consentOpen = $('consent').classList.contains('show');
+    if (consentOpen) return;                                   // 許可画面ではキー操作を無効（チェックが必須）
+    if (e.code === 'Enter' || e.code === 'Space') {
+      if (state === 'title') { initAudio(); startGame(); }
+      else if (state === 'over') { initAudio(); startGame(); }
+      else if (state === 'pause') { state = 'play'; show(null); last = performance.now(); }
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (state === 'play') { state = 'pause'; show('pause'); }
+      else if (state === 'pause') { state = 'play'; show(null); last = performance.now(); }
+    }
+  });
+  window.addEventListener('keyup', e => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+
+  /* ---------- 起動 ---------- */
+  resize();
+  if (store.get(KEY_CONSENT) === '1') {
+    applyConsent();
+    toTitle();                                       // 許可済み：スキップ（音声はスタート押下で有効化）
+  } else {
+    show('consent');
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
